@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% load crispy_forms_tags %}
+
+{% block title %}{% translate "Plate calculator" %}{% endblock %}
+
+{% block header %}
+<style>
+    .wger-bar { display: flex; align-items: center; justify-content: center; margin: 1.5rem 0; }
+    .wger-bar .sleeve { height: 14px; width: 60px; background: #9e9e9e; }
+    .wger-bar .grip { height: 10px; width: 140px; background: #757575; }
+    .wger-bar .plate {
+        width: 18px; margin: 0 1px; border-radius: 3px; background: #2a4c7d;
+        color: #fff; font-size: 10px; writing-mode: vertical-rl;
+        display: flex; align-items: center; justify-content: center;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<p>
+    {% blocktranslate %}Enter the total weight you want to lift. The calculator
+    shows which plates to put on <strong>each side</strong> of the bar, using
+    as few plates as possible.{% endblocktranslate %}
+</p>
+
+<form method="get" class="wger-form">
+    {{ form|crispy }}
+    <button type="submit" class="btn btn-primary">{% translate "Calculate" %}</button>
+</form>
+
+{% if error %}
+<div class="alert alert-danger mt-3" role="alert">{{ error }}</div>
+{% endif %}
+
+{% if result %}
+<h3 class="mt-4">{% translate "Plates for each side" %}</h3>
+
+{% if result.per_side %}
+<div class="wger-bar" aria-hidden="true">
+    <div class="sleeve"></div>
+    {% for plate in result.per_side reversed %}
+        <div class="plate" style="height: {% widthratio plate result.per_side.0 120 %}px; min-height: 40px">{{ plate }}</div>
+    {% endfor %}
+    <div class="grip"></div>
+    {% for plate in result.per_side %}
+        <div class="plate" style="height: {% widthratio plate result.per_side.0 120 %}px; min-height: 40px">{{ plate }}</div>
+    {% endfor %}
+    <div class="sleeve"></div>
+</div>
+
+<table class="table">
+    <thead>
+        <tr><th>{% translate "Plate" %}</th><th>{% translate "Per side" %}</th></tr>
+    </thead>
+    <tbody>
+    {% for plate, count in result.grouped %}
+        <tr><td>{{ plate }} {{ result.unit }}</td><td>&times; {{ count }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>{% translate "Just the empty bar, no plates needed." %}</p>
+{% endif %}
+
+<p>
+    {% translate "Bar" %}: <strong>{{ result.bar }} {{ result.unit }}</strong> &middot;
+    {% translate "Total on the bar" %}: <strong>{{ result.achieved }} {{ result.unit }}</strong>
+</p>
+
+{% if not result.exact %}
+<div class="alert alert-warning" role="alert">
+    {% blocktranslate with target=result.target missing=result.remainder unit=result.unit %}
+    {{ target }} {{ unit }} can't be loaded exactly with standard plates.
+    This is the closest lighter weight ({{ missing }} {{ unit }} less).
+    {% endblocktranslate %}
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

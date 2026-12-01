@@ -17,6 +17,7 @@
 import datetime
 import uuid
 from decimal import Decimal
+from math import log10
 
 # Django
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -189,6 +190,164 @@ class WaistToHeightRatio(DynamicMeasurementType):
                     value=round(entry.value * factor / height, 2),
                 )
             )
+        return rows
+
+
+def navy_body_fat(
+    gender: str,
+    height_cm: Decimal,
+    waist_cm: Decimal,
+    neck_cm: Decimal,
+    hip_cm: Decimal | None = None,
+) -> Decimal | None:
+    """
+    Body fat percentage with the US Navy circumference method (Hodgdon and
+    Beckett, 1984), all lengths in centimeters:
+
+        men:   495 / (1.0324 - 0.19077 log10(waist - neck) + 0.15456 log10(height)) - 450
+        women: 495 / (1.29579 - 0.35004 log10(waist + hip - neck) + 0.22100 log10(height)) - 450
+
+    Women need the hip circumference as well. Returns None when the inputs
+    can't give a meaningful result (missing hip, neck wider than the waist,
+    or a result outside 0-100 %).
+    """
+    if gender == UserProfile.GENDER_FEMALE:
+        if hip_cm is None:
+            return None
+        girth = waist_cm + hip_cm - neck_cm
+        a, b, c = 1.29579, 0.35004, 0.22100
+    else:
+        girth = waist_cm - neck_cm
+        a, b, c = 1.0324, 0.19077, 0.15456
+
+    if girth <= 0 or height_cm <= 0:
+        return None
+
+    density = a - b * log10(float(girth)) + c * log10(float(height_cm))
+    percent = 495 / density - 450
+    if not 0 <= percent <= 100:
+        return None
+    return Decimal(str(percent)).quantize(TWOPLACES)
+
+
+@register
+class BodyFat(DynamicMeasurementType):
+    """
+    Body fat percentage with the US Navy method, from the user's waist, neck
+    and (for women) hip measurements, the height and the gender of the profile.
+
+    One entry per waist entry. The neck and hip values used are the latest
+    ones measured on the same day or before, as these change slowly and are
+    usually not measured as often as the waist.
+    """
+
+    slug = Category.DynamicType.BODY_FAT
+    label = 'Body fat (US Navy method)'
+    params_schema = {
+        'type': 'object',
+        'properties': {
+            'waist_category_id': {'type': 'string'},
+            'neck_category_id': {'type': 'string'},
+            'hip_category_id': {'type': 'string'},
+        },
+        'required': ['waist_category_id', 'neck_category_id'],
+        'additionalProperties': False,
+    }
+    depends_on = [
+        Dependency(Measurement, user_id=lambda entry: entry.category.user_id),
+        # Height and gender live on the profile
+        Dependency(UserProfile, user_id=lambda profile: profile.user_id),
+    ]
+
+    PARAMS = ('waist_category_id', 'neck_category_id', 'hip_category_id')
+
+    def validate_params(self, user_id, params):
+        used = []
+        for key in self.PARAMS:
+            if key not in params:
+                continue
+            name = key.removesuffix('_category_id')
+            source = WaistToHeightRatio._source_category(user_id, {'category_id': params[key]})
+            if source is None:
+                raise ValueError(f'The {name} category does not exist')
+            if source.dynamic_type != Category.DynamicType.NONE:
+                raise ValueError('A calculated category cannot be the source of another one')
+            if WaistToHeightRatio._cm_factor(source.unit) is None:
+                raise ValueError(f'The {name} category has to be measured in a length unit')
+            used.append(source.pk)
+        if len(used) != len(set(used)):
+            raise ValueError('Waist, neck and hip have to be different categories')
+
+    @staticmethod
+    def _entries_in_cm(category: Category) -> list[tuple[datetime.datetime, Decimal]]:
+        """(date, value in cm) of the category's own entries, oldest first"""
+        rows = []
+        entries = (
+            Measurement.objects.filter(category=category)
+            .exclude(source=MeasurementSource.CALCULATED)
+            .order_by('date')
+        )
+        for entry in entries:
+            factor = WaistToHeightRatio._cm_factor(entry.unit)
+            if factor is not None:
+                rows.append((entry.date, entry.value * factor))
+        return rows
+
+    @staticmethod
+    def _latest_until(rows, day: datetime.date) -> Decimal | None:
+        """The value of the last row measured on ``day`` or before"""
+        value = None
+        for date, cm in rows:
+            if date.date() > day:
+                break
+            value = cm
+        return value
+
+    def compute(self, category: Category) -> list[DesiredRow]:
+        profile = category.user.userprofile
+        if not profile.height or profile.height <= 0:
+            return []
+
+        sources = {}
+        for key in self.PARAMS:
+            source = None
+            if key in category.dynamic_params:
+                source = WaistToHeightRatio._source_category(
+                    category.user_id, {'category_id': category.dynamic_params[key]}
+                )
+                if source is None or source.pk == category.pk:
+                    return []
+            sources[key] = source
+
+        if sources['waist_category_id'] is None or sources['neck_category_id'] is None:
+            return []
+
+        height = Decimal(profile.height)
+        necks = self._entries_in_cm(sources['neck_category_id'])
+        hips = self._entries_in_cm(sources['hip_category_id']) if sources['hip_category_id'] else []
+
+        waist_entries = Measurement.objects.filter(category=sources['waist_category_id']).exclude(
+            source=MeasurementSource.CALCULATED
+        )
+
+        rows = []
+        for entry in waist_entries:
+            factor = WaistToHeightRatio._cm_factor(entry.unit)
+            if factor is None:
+                continue
+            day = entry.date.date()
+            neck = self._latest_until(necks, day)
+            if neck is None:
+                continue
+            value = navy_body_fat(
+                profile.gender,
+                height,
+                entry.value * factor,
+                neck,
+                self._latest_until(hips, day),
+            )
+            if value is not None:
+                rows.append(DesiredRow(external_id=entry.pk, date=entry.date, value=value))
         return rows
 
 

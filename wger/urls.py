@@ -44,6 +44,7 @@ from wger.exercises.api import views as exercises_api_views
 from wger.exercises.sitemap import ExercisesSitemap
 from wger.gallery.api import views as gallery_api_views
 from wger.manager.api import views as manager_api_views
+from wger.manager.api.plates import PlateCalculatorView
 from wger.measurements.api import views as measurements_api_views
 from wger.nutrition.api import views as nutrition_api_views
 from wger.trophies.api import views as trophies_api_views
@@ -340,6 +341,11 @@ urlpatterns += [
         'api/v2/check-permission/',
         core_api_views.PermissionView.as_view({'get': 'get'}),
         name='permission',
+    ),
+    path(
+        'api/v2/plate-calculator/',
+        PlateCalculatorView.as_view(),
+        name='plate-calculator',
     ),
     path(
         'api/v2/min-app-version/',

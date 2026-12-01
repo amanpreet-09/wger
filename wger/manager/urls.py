@@ -22,8 +22,10 @@ from django.urls import path
 # wger
 from wger.core.views.react import ReactView
 from wger.manager.views import (
+    export,
     ical,
     pdf,
+    plates,
     routine,
 )
 
@@ -62,6 +64,16 @@ patterns_routine = [
         'overview',
         ReactView.as_view(login_required=True),
         name='overview',
+    ),
+    path(
+        'logs/export-csv',
+        export.export_logs_csv,
+        name='export-logs-csv',
+    ),
+    path(
+        'plate-calculator',
+        plates.plate_calculator,
+        name='plate-calculator',
     ),
     path(
         'add',

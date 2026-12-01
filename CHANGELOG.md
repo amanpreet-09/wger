@@ -8,6 +8,21 @@
 ### Double progression
 Progression requirements can now reference the top of the prescribed range via the new rules `max_repetitions` and `max_weight`, and the new `all_sets` flag requires every prescribed set to qualify. Together they enable classic double progression schemes ("work from 8 to 12 reps at a fixed weight, add weight only once all sets reach 12"), e.g. `{"rules": ["max_repetitions"], "all_sets": true}`.
 
+### Fitness tools
+* **Workout history export:** `/routine/logs/export-csv` downloads every logged
+  set (date, time, exercise, routine, repetitions, weight, RiR, rest, notes) as a
+  CSV file. `start` and `end` (YYYY-MM-DD) limit the date range. Text cells that
+  a spreadsheet would run as a formula are escaped.
+* **Body fat percentage:** new calculated measurement type `BODY_FAT`, using the
+  US Navy circumference method. Configure it with `waist_category_id`,
+  `neck_category_id` and, for women, `hip_category_id`; it recalculates when a
+  measurement, the height or the gender changes. The React client still needs a
+  description text and an option to create it from the UI.
+* **Plate calculator:** `/routine/plate-calculator` shows which plates to put on
+  each side of a barbell for a target weight (kg or lb, custom bar), using the
+  fewest plates. Also available as `/api/v2/plate-calculator/`, which accepts a
+  custom list of available `plates`.
+
 ### Others
 * Ingredient searches can opt in to prioritizing ingredients previously logged
   by the authenticated user with `prioritize_history=true`. Default and anonymous
